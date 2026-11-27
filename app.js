@@ -40,13 +40,17 @@ function getRequestFingerprint() {
   const sendBtn = $('#sendBtn');
   const newChatBtn = $('#newChatBtn');
   const contentSection = document.getElementById('content');
+  const jumpLatest = $('#jumpLatest');
+  const app = $('#app');
+  const mainPanel = $('#mainPanel');
+  const chatSidebar = $('#chatSidebar');
+  const historyToggle = $('#historyToggle');
+  const historyClose = $('#historyClose');
+  const historyBackdrop = $('#historyBackdrop');
+  const mobileLayout = window.matchMedia('(max-width: 760px)');
   const styleSuggestionsEl = document.querySelector('.style-suggestions');
-  const scrollSentinel = document.createElement('div');
-  scrollSentinel.setAttribute('aria-hidden', 'true');
-  scrollSentinel.style.height = '1px';
-  let stickToBottom = true;
-  let firstLoad = true;
-  let forceNextScroll = false;
+  const messageViews = new WeakMap();
+  let followLatest = true;
   // Track selected writing style (exclusive)
   let selectedStyle = null;
 
@@ -100,17 +104,6 @@ function getRequestFingerprint() {
     }).join('');
   }
 
-  function isNearBottom() {
-    const s = contentSection;
-    if (!s) return true;
-    return s.scrollTop + s.clientHeight >= s.scrollHeight - 80;
-  }
-  if (contentSection) {
-    contentSection.addEventListener('scroll', () => {
-      stickToBottom = isNearBottom();
-    }, { passive: true });
-  }
-
   const API_BASE = (window.API_BASE || '').replace(/\/$/, '');
   // System prompt now lives in the backend (Cloudflare Worker)
 
@@ -160,28 +153,28 @@ function getRequestFingerprint() {
 
   function renderSidebar() {
     chatList.innerHTML = '';
+    if (!chats.length) {
+      const empty = document.createElement('p');
+      empty.className = 'chat-list__empty';
+      empty.textContent = 'No chats yet';
+      chatList.appendChild(empty);
+    }
     chats.forEach(chat => {
       const a = document.createElement('button');
       a.className = 'chat-item';
       a.type = 'button';
       a.setAttribute('data-id', chat.id);
       a.innerHTML = `
-        <span class="chat-item__icon">💬</span>
         <span class="chat-item__title">${escapeHtml(chat.title || 'Untitled')}</span>
       `;
-      if (chat.id === currentId) a.style.borderColor = 'var(--accent)';
+      if (chat.id === currentId) a.setAttribute('aria-current', 'true');
       a.addEventListener('click', () => {
-        // Remove Thinking… text from the current chat if present
-        const cur = chats.find(c => c.id === currentId);
-        if (cur) {
-          clearThinkingText(cur);
-          store.save(chats);
-        }
         currentId = chat.id;
         try { localStorage.setItem(CURRENT_KEY, currentId); } catch {}
-        stickToBottom = true; // ensure we pin to bottom when switching chats
-        forceNextScroll = true; // force scroll even if not near bottom
+        followLatest = true;
         renderAll();
+        if (historyToggle.getAttribute('aria-expanded') === 'true') setHistoryOpen(false);
+        else chatList.querySelector('[aria-current="true"]')?.focus();
       });
       chatList.appendChild(a);
     });
@@ -189,75 +182,55 @@ function getRequestFingerprint() {
 
   function renderMessages() {
     const chat = chats.find(c => c.id === currentId);
-    messages.innerHTML = '';
-    if (!chat) return;
-  chat.msgs.forEach(m => {
-    const fragment = msgEls(m);
-    fragment.forEach(node => messages.appendChild(node));
-  });
-    // Ensure there is a bottom sentinel to scroll into view
-    messages.appendChild(scrollSentinel);
-    // After rendering messages, maybe scroll to bottom on next frame
-    maybeScrollBottom(true);
+    messages.replaceChildren(...(chat ? chat.msgs.map(messageElement) : []));
   }
 
-function msgEls(msg) {
-  const { who, text, summary } = msg;
-  const nodes = [];
-  const el = document.createElement('div');
-  el.className = `msg ${who}`;
-  const isAssistant = who === 'assistant';
-  // Special animated placeholder for pending responses
-  if (isAssistant && text === 'Thinking…') {
-    el.innerHTML = `
-        <div class="who">${who === 'user' ? '🧑' : '✨'}</div>
-        <div class="bubble thinking">Thinking<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
-      `;
-      nodes.push(el);
-      return nodes;
-  }
-  const contentHTML = isAssistant ? renderMarkdown(text || '') : escapeHtml(text || '');
-  el.innerHTML = `
-      <div class="who">${who === 'user' ? '🧑' : '✨'}</div>
-      <div class="bubble">${contentHTML}</div>
-    `;
-  if (isAssistant && summary) {
-    const summaryEl = document.createElement('div');
-    summaryEl.className = 'msg reasoning';
-    summaryEl.innerHTML = `
-      <div class="who">🧠</div>
+  function messageElement(msg) {
+    const element = document.createElement('article');
+    const isAssistant = msg.who === 'assistant';
+    element.className = isAssistant ? 'msg assistant' : 'msg user';
+    element.innerHTML = `
+      <div class="who">${isAssistant ? 'Jerry’s site' : 'You'}</div>
       <div class="bubble"></div>
+      ${isAssistant ? '<p class="reply-files" hidden></p><details class="reply-summary" hidden><summary>Reasoning summary</summary><div class="bubble"></div></details>' : ''}
     `;
-    const bubble = summaryEl.querySelector('.bubble');
-    if (bubble) bubble.innerHTML = renderMarkdown(summary);
-    nodes.push(summaryEl);
+    const bubble = element.querySelector('.bubble');
+    const summary = element.querySelector('.reply-summary');
+    const files = element.querySelector('.reply-files');
+    messageViews.set(msg, { element, bubble, summary, files });
+    if (isAssistant) paintReply(msg);
+    else bubble.textContent = msg.text || '';
+    return element;
   }
-  nodes.push(el);
-  return nodes;
-}
 
-function appendSummary(container, text) {
-  if (!container) return;
-  const parent = container.parentElement;
-  if (!parent) return;
-  let summaryMsg = container.previousElementSibling;
-  if (summaryMsg && !summaryMsg.classList.contains('reasoning')) summaryMsg = null;
-  if (!text) {
-    if (summaryMsg) summaryMsg.remove();
-    return;
+  function paintReply(msg) {
+    const view = messageViews.get(msg);
+    if (!view) return;
+    const { bubble, summary, files } = view;
+    if (view.text !== msg.text || view.error !== msg.error || view.citations !== msg.citations) {
+      const pending = msg.text === 'Thinking…';
+      bubble.classList.toggle('thinking', pending);
+      bubble.classList.toggle('reply-error', Boolean(msg.error));
+      if (pending) bubble.textContent = 'Preparing a reply…';
+      else renderCitedReply(bubble, msg.text || '', msg.citations);
+      view.text = msg.text;
+      view.error = msg.error;
+    }
+    if (view.citations !== msg.citations) {
+      const citations = Array.isArray(msg.citations) ? msg.citations : [];
+      const names = [...new Set(citations
+        .filter(c => c?.type === 'file_citation' && typeof c.filename === 'string')
+        .map(c => c.filename.trim()).filter(Boolean))];
+      files.hidden = !names.length;
+      files.textContent = names.length ? `Files cited: ${names.join(', ')}` : '';
+      view.citations = msg.citations;
+    }
+    if (view.summaryText !== msg.summary) {
+      summary.hidden = !msg.summary;
+      summary.querySelector('.bubble').innerHTML = renderMarkdown(msg.summary || '');
+      view.summaryText = msg.summary;
+    }
   }
-  if (!summaryMsg) {
-    summaryMsg = document.createElement('div');
-    summaryMsg.className = 'msg reasoning';
-    summaryMsg.innerHTML = `
-      <div class="who">🧠</div>
-      <div class="bubble"></div>
-    `;
-    parent.insertBefore(summaryMsg, container);
-  }
-  const bubble = summaryMsg.querySelector('.bubble');
-  if (bubble) bubble.innerHTML = renderMarkdown(text);
-}
 
 function coerceSummaryText(val) {
   if (!val) return '';
@@ -298,6 +271,7 @@ function stripTrailingSummary(text, summary) {
     renderSidebar();
     renderMessages();
     const started = !!currentId; // landing when no active chat
+    mainPanel.classList.toggle('is-landing', !started);
     if (!started) {
       renderStyleSuggestions();
     } else {
@@ -305,7 +279,7 @@ function stripTrailingSummary(text, summary) {
       if (selectedStyle) clearSelectedStyle();
     }
     if (contentSection) contentSection.classList.toggle('hide-welcome', started);
-    queueMicrotask(() => maybeScrollBottom(true));
+    syncLatest();
   }
 
   function escapeHtml(s) {
@@ -331,9 +305,8 @@ function stripTrailingSummary(text, summary) {
       chats.unshift(chat);
       currentId = chat.id;
       try { localStorage.setItem(CURRENT_KEY, currentId); } catch {}
-      stickToBottom = true;
-      forceNextScroll = true;
     }
+    followLatest = true;
     chat.msgs.push({ who: 'user', text });
     setTitleFromFirstUserLine(chat);
     // Persist the user message immediately
@@ -341,24 +314,23 @@ function stripTrailingSummary(text, summary) {
 
     // Check cache: if we already have a reply for this exact conversation state, reuse it
     const key = convoKey(chat, false);
-    let assistantIndex;
     if (replyCache[key]) {
       const cached = replyCache[key];
       const cachedText = typeof cached === 'string' ? cached : (cached && typeof cached === 'object' ? cached.text || '' : '');
       const cachedSummary = cached && typeof cached === 'object' ? cached.summary || '' : '';
-      chat.msgs.push({ who: 'assistant', text: cachedText, summary: cachedSummary });
-      assistantIndex = chat.msgs.length - 1;
+      const citations = Array.isArray(cached?.citations) ? cached.citations : undefined;
+      chat.msgs.push({ who: 'assistant', text: cachedText, summary: cachedSummary, citations });
       store.save(chats);
       prompt.value = '';
-      sendBtn.disabled = false;
+      sendBtn.disabled = true;
       autosize();
       renderAll();
       return;
     }
 
     // Placeholder assistant bubble; show Thinking… until first tokens arrive
-    chat.msgs.push({ who: 'assistant', text: 'Thinking…', summary: '' });
-    assistantIndex = chat.msgs.length - 1;
+    const reply = { who: 'assistant', text: 'Thinking…', summary: '' };
+    chat.msgs.push(reply);
 
     prompt.value = '';
     sendBtn.disabled = true;
@@ -366,126 +338,178 @@ function stripTrailingSummary(text, summary) {
     renderAll();
 
     try {
-      await streamCompletion(chat, assistantIndex, key);
+      await streamCompletion(chat, reply, key);
     } catch (err) {
-      chat.msgs[assistantIndex].text = 'Error contacting backend. Please configure config.js with your Worker URL and ensure CORS is allowed.\n\n' + (err?.message || String(err));
+      console.error('Chat request failed', err);
+      reply.text = 'The reply could not be completed. Please try sending your message again.';
+      reply.error = true;
+      delete reply.citations;
+      updateStreamingReply(reply);
     } finally {
-      sendBtn.disabled = false;
-      renderAll();
+      sendBtn.disabled = !prompt.value.trim();
     }
   }
 
-  async function streamCompletion(chat, assistantIndex, key) {
+  function updateStreamingReply(reply) {
+    if (!messageViews.get(reply)?.element.isConnected) return;
+    paintReply(reply);
+    syncLatest();
+  }
+
+  async function streamCompletion(chat, reply, key) {
     if (!API_BASE) throw new Error('API_BASE is not set. Edit config.js.');
-    const history = buildHistoryForAPI(chat);
     const res = await fetch(`${API_BASE}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildChatRequest(history)),
+      body: JSON.stringify(buildChatRequest(buildHistoryForAPI(chat))),
     });
     if (!res.ok) {
-      const t = await safeText(res);
-      throw new Error(`HTTP ${res.status}: ${t.slice(0, 500)}`);
+      const text = await safeText(res);
+      throw new Error(`HTTP ${res.status}: ${text.slice(0, 500)}`);
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
-    let buf = '';
-    let acc = '';
-    let summaryText = chat.msgs[assistantIndex].summary || '';
-    let summaryPieces = summaryText ? [summaryText] : [];
-    let lastPaint = 0;
-    // Grab the last assistant bubble to update in-place (avoid full re-render flicker)
-    const bubbleEl = getLastAssistantBubble();
-    const msgContainer = bubbleEl ? bubbleEl.parentElement : null;
-    while (true) {
+    let buffer = '';
+    let text = '';
+    let finished = false;
+    let paintFrame = null;
+
+    while (!finished) {
       const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop() || '';
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      if (done && buffer) lines.push(buffer);
       for (const line of lines) {
-        const s = line.trim();
-        if (!s.startsWith('data:')) continue;
-        const data = s.slice(5).trim();
+        if (!line.trimStart().startsWith('data:')) continue;
+        const data = line.trimStart().slice(5).trim();
         if (data === '[DONE]') {
-          replyCache[key] = { text: acc, summary: summaryText };
-          cache.save(replyCache);
-          chat.msgs[assistantIndex].summary = summaryText;
-          store.save(chats);
-          if (bubbleEl) { bubbleEl.innerHTML = renderMarkdown(acc); }
-          if (msgContainer) appendSummary(msgContainer, summaryText);
-          if (!summaryText) maybeScrollBottom(false);
-          return;
+          finished = true;
+          break;
         }
-        try {
-          const json = JSON.parse(data);
-          if (json) {
-            const summaryDelta = coerceSummaryText(json.summary_delta || json.delta?.summary || json.data?.summary_delta);
-            if (summaryDelta) {
-              const deltaStr = summaryDelta;
-              if (deltaStr) {
-                summaryPieces.push(deltaStr);
-                summaryText = summaryPieces.join('');
-                chat.msgs[assistantIndex].summary = summaryText;
-                store.save(chats);
-                if (msgContainer) appendSummary(msgContainer, summaryText);
-              }
-              continue;
-            }
-            const summaryFull = coerceSummaryText(json.summary);
-            if (summaryFull) {
-              const fullTrim = summaryFull.trim();
-              if (fullTrim && fullTrim !== summaryText) {
-                summaryText = fullTrim;
-                summaryPieces = [summaryText];
-                chat.msgs[assistantIndex].summary = summaryText;
-                const trimmed = stripTrailingSummary(acc, summaryText);
-                if (trimmed !== acc) {
-                  acc = trimmed;
-                  chat.msgs[assistantIndex].text = acc;
-                  if (bubbleEl) bubbleEl.innerHTML = renderMarkdown(acc);
-                }
-                store.save(chats);
-                if (msgContainer) appendSummary(msgContainer, summaryText);
-              }
-              continue;
-            }
-          }
-          const delta = json?.choices?.[0]?.delta?.content || '';
-          if (delta) {
-            acc += delta;
-            chat.msgs[assistantIndex].text = acc;
-            const now = Date.now();
-            if (now - lastPaint > 50) {
-              // During streaming, render incrementally: raw uses text, otherwise Markdown
-          if (bubbleEl) {
-            if (bubbleEl.classList.contains('thinking')) {
-              // First tokens: drop thinking state
-              bubbleEl.classList.remove('thinking');
-            }
-            bubbleEl.innerHTML = renderMarkdown(acc);
-          }
-          lastPaint = now;
-              maybeScrollBottom(false);
-            }
-          }
-        } catch {}
+        let event;
+        try { event = JSON.parse(data); } catch { continue; }
+        if (!event) continue;
+        if (typeof event.answer?.text === 'string') {
+          text = event.answer.text;
+          reply.text = text;
+          if (Array.isArray(event.answer.citations)) reply.citations = event.answer.citations;
+          continue;
+        }
+        const summaryDelta = coerceSummaryText(event.summary_delta || event.delta?.summary || event.data?.summary_delta);
+        const summary = coerceSummaryText(event.summary).trim();
+        const delta = event.choices?.[0]?.delta?.content;
+        if (summaryDelta) {
+          reply.summary += summaryDelta;
+        } else if (summary) {
+          reply.summary = summary;
+          text = stripTrailingSummary(text, summary);
+          if (reply.text !== 'Thinking…') reply.text = text;
+        } else if (delta) {
+          text += delta;
+          reply.text = text;
+        }
       }
+      if (!finished && !done && paintFrame === null) {
+        paintFrame = requestAnimationFrame(() => {
+          paintFrame = null;
+          updateStreamingReply(reply);
+        });
+      }
+      if (done) finished = true;
     }
-    const finalText = stripTrailingSummary(acc, summaryText);
-    replyCache[key] = { text: finalText, summary: summaryText };
-    cache.save(replyCache);
-    chat.msgs[assistantIndex].summary = summaryText;
-    chat.msgs[assistantIndex].text = finalText;
-    store.save(chats);
-    if (bubbleEl) {
-      bubbleEl.innerHTML = renderMarkdown(acc);
+
+    if (paintFrame !== null) cancelAnimationFrame(paintFrame);
+    reply.text = stripTrailingSummary(text, reply.summary);
+    updateStreamingReply(reply);
+    if (chats.includes(chat)) {
+      replyCache[key] = { text: reply.text, summary: reply.summary, citations: reply.citations };
+      cache.save(replyCache);
+      store.save(chats);
     }
-    if (msgContainer) appendSummary(msgContainer, summaryText);
-    if (!summaryText) maybeScrollBottom(false);
+  }
+
+  function stripCitationMarkers(text) {
+    const prefixes = ['filecite\uE202', 'cite\uE202'];
+    return text.replace(/\uE200([^\uE200\uE201\r\n]*)(\uE201|$)/g, (marker, body, end) => {
+      const isCitation = prefixes.some(prefix => body.startsWith(prefix) || (!end && prefix.startsWith(body)));
+      return isCitation ? '' : marker;
+    });
+  }
+
+  function renderCitedReply(bubble, text, citations = []) {
+    if (!Array.isArray(citations) || !citations.some(c => c?.type === 'url_citation')) {
+      bubble.innerHTML = renderMarkdown(text);
+      return;
+    }
+    const chars = Array.from(text);
+    const links = [];
+    const inserts = new Map();
+    const seen = new Set();
+    for (const citation of citations) {
+      if (citation?.type !== 'url_citation' || typeof citation.url !== 'string') continue;
+      let url;
+      try { url = new URL(citation.url); } catch { continue; }
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) continue;
+      const end = Number.isInteger(citation.end) && citation.end > 0 ? citation.end : chars.length;
+      const newline = chars.indexOf('\n', end - 1);
+      const position = newline < 0 ? chars.length : newline;
+      const key = `${position}:${url.href}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const number = links.length + 1;
+      const link = document.createElement('a');
+      link.className = 'web-citation';
+      link.href = url.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = `[${number}]`;
+      link.title = citation.title || url.hostname;
+      link.setAttribute('aria-label', `Source ${number}: ${link.title}`);
+      links.push(link);
+      inserts.set(position, (inserts.get(position) || '') + ` \uE210${number}\uE211`);
+    }
+
+    // Clean raw markers before inserting placeholders, keeping the original citation offsets.
+    let start = 0;
+    let markedText = '';
+    for (const [position, markers] of [...inserts].sort(([a], [b]) => a - b)) {
+      markedText += stripCitationMarkers(chars.slice(start, position).join('')) + markers;
+      start = position;
+    }
+    bubble.innerHTML = renderMarkdown(markedText + chars.slice(start).join(''));
+    if (!links.length) return;
+
+    // Insert validated links as DOM nodes so source metadata never becomes HTML or Markdown.
+    const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (walker.currentNode.data.includes('\uE210')) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) {
+      const parts = node.data.split(/(\uE210\d+\uE211)/);
+      const excluded = node.parentElement.closest('a, code, pre');
+      const fragment = document.createDocumentFragment();
+      parts.forEach((part, i) => {
+        if (i % 2 === 0) fragment.append(part);
+        else {
+          const link = links[Number(part.slice(1, -1)) - 1];
+          if (link && !excluded) fragment.append(link);
+        }
+      });
+      node.replaceWith(fragment);
+    }
+    const remaining = links.filter(link => !bubble.contains(link));
+    if (remaining.length) {
+      const sources = document.createElement('p');
+      sources.textContent = 'Web sources: ';
+      sources.append(...remaining);
+      bubble.append(sources);
+    }
   }
 
   function renderMarkdown(text) {
+    text = stripCitationMarkers(text);
     try {
       if (window.marked && window.DOMPurify) {
         return window.DOMPurify.sanitize(window.marked.parse(text));
@@ -494,49 +518,35 @@ function stripTrailingSummary(text, summary) {
     return escapeHtml(text || '');
   }
 
-  function clearThinkingText(chat) {
-    if (!chat || !Array.isArray(chat.msgs)) return;
-    for (const m of chat.msgs) {
-      if (m && m.who === 'assistant' && m.text === 'Thinking…') m.text = '';
+  function isNearLatest() {
+    return contentSection.scrollHeight - contentSection.clientHeight - contentSection.scrollTop <= 24;
+  }
+
+  function updateJumpButton() {
+    jumpLatest.hidden = !currentId || isNearLatest();
+    if (jumpLatest.hidden && document.activeElement === jumpLatest) {
+      contentSection.focus({ preventScroll: true });
     }
   }
 
-  function getLastAssistantBubble() {
-    const nodes = messages.querySelectorAll('.msg.assistant .bubble');
-    return nodes.length ? nodes[nodes.length - 1] : null;
+  function syncLatest() {
+    if (currentId && followLatest) contentSection.scrollTop = contentSection.scrollHeight;
+    updateJumpButton();
   }
 
-  function scrollToBottom(smooth = false) {
-    const behavior = smooth ? 'smooth' : 'auto';
-    const scroller = contentSection || document.scrollingElement || document.documentElement;
-    try { scroller.scrollTo({ top: scroller.scrollHeight + 1000, behavior }); }
-    catch { scroller.scrollTop = scroller.scrollHeight; }
-  }
-
-  function rafScroll() {
-    // Use two RAFs to ensure layout has settled before scrolling
-    requestAnimationFrame(() => requestAnimationFrame(() => scrollToBottom(true)));
-  }
-
-  function maybeScrollBottom(smooth = false) {
-    // On first render after page load, force a scroll to bottom
-    if (firstLoad) {
-      firstLoad = false;
-      rafScroll();
-      return;
-    }
-    if (forceNextScroll) {
-      forceNextScroll = false;
-      smooth ? rafScroll() : scrollToBottom(false);
-      return;
-    }
-    if (stickToBottom) {
-      // If already near bottom, keep pinning to bottom
-      if (isNearBottom()) {
-        smooth ? rafScroll() : scrollToBottom(false);
-      }
-    }
-  }
+  contentSection.addEventListener('scroll', () => {
+    if (!currentId) return;
+    followLatest = isNearLatest();
+    updateJumpButton();
+  }, { passive: true });
+  jumpLatest.addEventListener('click', () => {
+    contentSection.focus({ preventScroll: true });
+    followLatest = true;
+    syncLatest();
+  });
+  const chatResize = new ResizeObserver(syncLatest);
+  chatResize.observe(contentSection);
+  chatResize.observe(messages);
 
   async function fetchCompletion(chat) {
     if (!API_BASE) throw new Error('API_BASE is not set. Edit config.js.');
@@ -561,37 +571,86 @@ function stripTrailingSummary(text, summary) {
 
   function autosize() {
     prompt.style.height = 'auto';
-    const max = 160; // match CSS
-    const h = Math.min(prompt.scrollHeight, max);
-    prompt.style.height = h + 'px';
+    prompt.style.height = prompt.scrollHeight + 'px';
   }
 
-  function goToLanding() {
-    // Remove Thinking… text from the current chat if present
-    const cur = chats.find(c => c.id === currentId);
-    if (cur) {
-      clearThinkingText(cur);
-      store.save(chats);
+  function setHistoryOpen(open, restoreFocus = true) {
+    const wasOpen = historyToggle.getAttribute('aria-expanded') === 'true';
+    chatSidebar.classList.toggle('is-open', open);
+    historyToggle.setAttribute('aria-expanded', String(open));
+    chatSidebar.inert = mobileLayout.matches && !open;
+    mainPanel.inert = open;
+    if (open) {
+      chatSidebar.setAttribute('role', 'dialog');
+      chatSidebar.setAttribute('aria-modal', 'true');
+      historyClose.focus({ preventScroll: true });
+    } else {
+      chatSidebar.removeAttribute('role');
+      chatSidebar.removeAttribute('aria-modal');
+      if (wasOpen && restoreFocus) historyToggle.focus();
     }
+  }
+
+  historyToggle.addEventListener('click', () => setHistoryOpen(true));
+  historyClose.addEventListener('click', () => setHistoryOpen(false));
+  historyBackdrop.addEventListener('click', () => setHistoryOpen(false));
+  chatSidebar.addEventListener('keydown', (event) => {
+    if (historyToggle.getAttribute('aria-expanded') !== 'true') return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setHistoryOpen(false);
+    } else if (event.key === 'Tab') {
+      const controls = [...chatSidebar.querySelectorAll('button, a[href], summary')]
+        .filter(control => control.getClientRects().length);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
+  });
+
+  function syncMobileViewport() {
+    const viewport = window.visualViewport;
+    if (mobileLayout.matches && viewport?.scale === 1) {
+      app.style.setProperty('--mobile-viewport-height', `${viewport.height}px`);
+    } else {
+      app.style.removeProperty('--mobile-viewport-height');
+    }
+  }
+
+  window.visualViewport?.addEventListener('resize', syncMobileViewport);
+  mobileLayout.addEventListener('change', () => {
+    const wasOpen = historyToggle.getAttribute('aria-expanded') === 'true';
+    const focusInSidebar = chatSidebar.contains(document.activeElement);
+    setHistoryOpen(false, false);
+    if (mobileLayout.matches && focusInSidebar) historyToggle.focus();
+    if (!mobileLayout.matches && wasOpen) newChatBtn.focus();
+    syncMobileViewport();
+  });
+  chatSidebar.inert = mobileLayout.matches;
+  syncMobileViewport();
+
+  function goToLanding(focusComposer = true) {
     currentId = null;
     try { localStorage.setItem(CURRENT_KEY, ''); } catch {}
     // Re-roll the style suggestions when returning to the landing view
     clearSelectedStyle();
     renderStyleSuggestions();
     renderAll();
-    prompt.focus();
+    setHistoryOpen(false, !focusComposer);
+    if (focusComposer) prompt.focus();
   }
 
-  const brandHome = document.getElementById('brandHome');
-  if (brandHome) {
-    brandHome.addEventListener('click', () => { goToLanding(); stickToBottom = true; });
-    brandHome.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goToLanding(); } });
-  }
+  $('#brandHome').addEventListener('click', () => goToLanding(!mobileLayout.matches));
+  $('#mobileHome').addEventListener('click', () => goToLanding(false));
 
   // Clear chats button
   const clearBtn = document.getElementById('clearChatsBtn');
   if (clearBtn) {
     clearBtn.addEventListener('click', () => {
+      if (!chats.length || !window.confirm('Clear all chats on this device?')) return;
       chats = [];
       currentId = null;
       store.save(chats);
@@ -600,6 +659,7 @@ function stripTrailingSummary(text, summary) {
       replyCache = {};
       cache.save(replyCache);
       renderAll();
+      clearBtn.focus();
     });
   }
 
@@ -630,18 +690,19 @@ function stripTrailingSummary(text, summary) {
   form.addEventListener('submit', onSubmit);
   prompt.addEventListener('input', () => { sendBtn.disabled = !prompt.value.trim(); autosize(); });
   prompt.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       form.requestSubmit();
     }
   });
-  newChatBtn.addEventListener('click', () => { goToLanding(); stickToBottom = true; });
+  newChatBtn.addEventListener('click', () => goToLanding());
 
   // Init
   try { if (window.marked) window.marked.setOptions({ gfm: true, breaks: false }); } catch {}
   // Clear any stale style on load or bfcache restore
   window.addEventListener('pageshow', () => clearSelectedStyle());
   renderStyleSuggestions();
+  sendBtn.disabled = !prompt.value.trim();
   autosize();
   renderAll();
 })();

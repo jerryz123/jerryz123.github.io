@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="about-page">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -17,17 +17,26 @@
     <meta name="twitter:description" content="Background, expertise, and projects by Jerry Zhao." />
     <meta name="twitter:image" content="https://www.jzhao.me/assets/headshot.jpg" />
     <link rel="stylesheet" href="../styles.css" />
+    <script src="../ambient-lights.js" defer></script>
     <style>
-      body { max-width: 780px; margin: 40px auto; padding: 0 16px; }
+      .about-page { height: auto; }
+      body { height: auto; min-height: 100vh; padding: 40px 16px; }
+      header, main { max-width: 748px; margin-inline: auto; }
       header a { color: var(--muted); text-decoration: none; }
       header a:hover { color: var(--text); }
       main h1 { margin-top: 0; }
       main h2 { margin-top: 1.4em; }
+      main a { color: #8ed7c1; text-underline-offset: 3px; }
       ul { padding-left: 1.2em; }
       .meta { color: var(--muted); font-size: 14px; }
     </style>
   </head>
   <body>
+    <div class="ambient-lights" aria-hidden="true">
+      <span class="ambient-light ambient-light--teal"></span>
+      <span class="ambient-light ambient-light--blue"></span>
+      <span class="ambient-light ambient-light--amber"></span>
+    </div>
     <header class="meta"><a href="/">← Back to site</a></header>
     <main>
       <h1>Jerry Zhao — About Me</h1>

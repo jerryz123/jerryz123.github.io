@@ -247,10 +247,10 @@ function transformResponsesSSEToCompletions(upstreamBody) {
         try {
           while (true) {
             const { value, done } = await reader.read();
-            if (done) { pushDone(); break; }
-            buffer += decoder.decode(value, { stream: true });
+            buffer += decoder.decode(value, { stream: !done });
             const lines = buffer.split('\n');
             buffer = lines.pop() || '';
+            if (done && buffer) lines.push(buffer);
             for (const ln of lines) {
               if (!ln.startsWith('data:')) continue;
               const data = ln.slice(5).trim();
@@ -259,7 +259,11 @@ function transformResponsesSSEToCompletions(upstreamBody) {
                 console.log('OpenAI SSE:', data);
                 const obj = JSON.parse(data);
                 const t = obj.type || '';
-                if (t === 'response.completed') continue; // handled by pushDone
+                if (t === 'response.completed') {
+                  const answer = extractCitedAnswer(obj.response);
+                  if (answer) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ answer })}\n\n`));
+                  continue;
+                }
 
                 const type = String(t);
                 const lowerType = type.toLowerCase();
@@ -303,6 +307,7 @@ function transformResponsesSSEToCompletions(upstreamBody) {
                 }
               } catch { /* ignore non-JSON lines */ }
             }
+            if (done) { pushDone(); break; }
           }
         } catch (e) {
           try { controller.error(e); } catch {}
@@ -310,6 +315,34 @@ function transformResponsesSSEToCompletions(upstreamBody) {
       })();
     }
   });
+}
+
+function extractCitedAnswer(response) {
+  const parts = [];
+  const citations = [];
+  let offset = 0;
+  for (const item of response?.output || []) {
+    if (item.type !== 'message' || item.role !== 'assistant') continue;
+    for (const part of item.content || []) {
+      if (part.type !== 'output_text' || typeof part.text !== 'string') continue;
+      if (parts.length) offset += 2;
+      for (const annotation of part.annotations || []) {
+        if (annotation.type === 'url_citation') {
+          citations.push({
+            type: 'url_citation',
+            end: Number.isInteger(annotation.end_index) ? offset + annotation.end_index : null,
+            title: annotation.title,
+            url: annotation.url,
+          });
+        } else if (annotation.type === 'file_citation' && typeof annotation.filename === 'string') {
+          citations.push({ type: 'file_citation', filename: annotation.filename });
+        }
+      }
+      parts.push(part.text);
+      offset += Array.from(part.text).length;
+    }
+  }
+  if (parts.length) return { text: parts.join('\n\n'), citations };
 }
 
 function extractResponsesText(data) {

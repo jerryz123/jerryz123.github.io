@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Jerry Zhao — Personal Site</title>
     <meta name="description" content="Jerry Zhao — computer architect. Chat to learn about his work, publications, and how to contact him." />
     <meta name="robots" content="index,follow" />
@@ -19,11 +19,11 @@
     <meta name="twitter:title" content="Jerry Zhao — Personal Site" />
     <meta name="twitter:description" content="Learn about Jerry Zhao’s work and how to contact him." />
     <meta name="twitter:image" content="https://www.jzhao.me/assets/headshot.jpg" />
-    <meta name="theme-color" content="#0e0f13" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e0f13" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%2326a17b'/%3E%3Ctext x='50' y='58' font-size='44' text-anchor='middle' fill='white' font-family='system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif' %3EJ%3C/text%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="styles.css" />
+    <script src="ambient-lights.js" defer></script>
     <!-- Structured Data -->
     <script type="application/ld+json">
     {
@@ -42,53 +42,64 @@
     </script>
   </head>
   <body>
+    <div class="ambient-lights" aria-hidden="true">
+      <span class="ambient-light ambient-light--teal"></span>
+      <span class="ambient-light ambient-light--blue"></span>
+      <span class="ambient-light ambient-light--amber"></span>
+    </div>
     <div id="app">
-      <aside class="sidebar">
+      <aside class="sidebar" id="chatSidebar" aria-label="Chat history">
         <div class="sidebar__header">
-          <div class="brand" id="brandHome" role="button" tabindex="0" title="Go to welcome chat">
-            <div class="avatar" aria-hidden="true">JZ</div>
-            <div class="brand__text">
-              <div class="brand__title">Jerry Zhao</div>
-              <div class="brand__subtitle">Personal • Chats</div>
-            </div>
+          <div class="sidebar__heading">
+            <button class="brand" id="brandHome" type="button" title="Return to home">Jerry Zhao</button>
+            <button class="history-close" id="historyClose" type="button">Close</button>
           </div>
-          <button class="new-chat" id="newChatBtn" title="New chat">+ New Chat</button>
-          <button class="clear-chats" id="clearChatsBtn" title="Clear all chats">Clear Chats</button>
+          <button class="new-chat" id="newChatBtn" type="button">+ New chat</button>
         </div>
         <div class="sidebar__section">
           <div class="section__title">Chats</div>
-          <nav class="chat-list" id="chatList">
+          <nav class="chat-list" id="chatList" aria-label="Saved chats">
             <!-- Filled by JS -->
           </nav>
         </div>
         <div class="sidebar__footer">
-          <a class="sidebar__link sidebar__link--github" href="https://github.com/jerryz123" target="_blank" rel="noopener" aria-label="GitHub">GitHub</a>
-          <a class="sidebar__link sidebar__link--linkedin" href="https://www.linkedin.com/in/jerryzhao1" target="_blank" rel="noopener" aria-label="LinkedIn">LinkedIn</a>
-          <a class="sidebar__link sidebar__link--scholar" href="https://scholar.google.com/citations?user=y7PdKXsAAAAJ" target="_blank" rel="noopener" aria-label="Google Scholar">Scholar</a>
-          <a class="sidebar__link sidebar__link--email" href="mailto:jerry@openai.com" aria-label="Email">Email</a>
+          <a class="sidebar__link" href="about/">About</a>
+          <button class="clear-chats" id="clearChatsBtn" type="button">Clear chats</button>
         </div>
       </aside>
-      <main class="main">
-        
-        
-        <section class="content" id="content">
-          <div class="welcome">
-            <img src="assets/headshot.jpg" alt="Headshot of Jerry Zhao" class="headshot" />
-            <h1>Hi, I’m Jerry's Website.</h1>
-            <p>Type a prompt below to get started.</p>
-            <!-- style-block temporarily disabled -->
-          </div>
-          <div id="messages" class="messages" aria-live="polite" aria-atomic="false"></div>
-        </section>
-
-        <footer class="composer">
-          <form id="composerForm" class="composer__form" autocomplete="off">
-            <div class="input-wrap">
-              <textarea id="prompt" name="prompt" rows="1" placeholder="Message Jerry's site…" aria-label="Type your message"></textarea>
-              <button id="sendBtn" class="send" type="submit" title="Send" aria-label="Send">➤</button>
+      <div class="history-backdrop" id="historyBackdrop" aria-hidden="true"></div>
+      <main class="main is-landing" id="mainPanel">
+        <header class="mobile-header">
+          <button class="mobile-home" id="mobileHome" type="button">Jerry Zhao</button>
+          <button class="history-toggle" id="historyToggle" type="button" aria-controls="chatSidebar" aria-expanded="false">Chat history</button>
+        </header>
+        <div class="chat-layout">
+          <section class="content" id="content" tabindex="-1" aria-label="Conversation">
+            <div class="welcome">
+              <img src="assets/headshot.jpg" alt="Jerry Zhao" class="headshot" width="112" height="112" />
+              <h1>Jerry Zhao</h1>
+              <p>Computer architect at OpenAI, UC Berkeley PhD, working on architecture, microarchitecture, compilers, kernels, and programming languages</p>
+              <nav class="profile-links" aria-label="Jerry Zhao's links">
+                <a href="about/">About</a>
+                <a href="https://scholar.google.com/citations?user=y7PdKXsAAAAJ">Publications</a>
+                <a href="https://github.com/jerryz123">GitHub</a>
+                <a href="https://www.linkedin.com/in/jerryzhao1/">LinkedIn</a>
+                <a href="mailto:jerry@openai.com">Contact</a>
+              </nav>
             </div>
-          </form>
-        </footer>
+            <div id="messages" class="messages" aria-live="polite" aria-atomic="false"></div>
+          </section>
+
+          <footer class="composer">
+            <button class="jump-latest" id="jumpLatest" type="button" aria-controls="messages" hidden>Jump to latest <span aria-hidden="true">↓</span></button>
+            <form id="composerForm" class="composer__form" aria-label="Ask about Jerry's work" autocomplete="off">
+              <div class="input-wrap">
+                <textarea id="prompt" name="prompt" rows="1" placeholder="Ask about Jerry’s work…" aria-label="Type your message"></textarea>
+                <button id="sendBtn" class="send" type="submit" aria-label="Send message" disabled>Send</button>
+              </div>
+            </form>
+          </footer>
+        </div>
       </main>
     </div>
 
