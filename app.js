@@ -1,4 +1,4 @@
-const DEFAULT_MODEL = 'gpt-5.6-sol';
+const DEFAULT_MODEL = 'gpt-6.2-sol';
 const DEFAULT_REQUEST_PROFILE = Object.freeze({
   reasoning: Object.freeze({ effort: 'low' }),
   text: Object.freeze({ verbosity: 'medium' }),
@@ -40,7 +40,6 @@ function getRequestFingerprint() {
   const sendBtn = $('#sendBtn');
   const newChatBtn = $('#newChatBtn');
   const contentSection = document.getElementById('content');
-  const suggestionsEl = document.querySelector('.suggestions');
   const styleSuggestionsEl = document.querySelector('.style-suggestions');
   const scrollSentinel = document.createElement('div');
   scrollSentinel.setAttribute('aria-hidden', 'true');
@@ -58,70 +57,6 @@ function getRequestFingerprint() {
         styleSuggestionsEl.querySelectorAll('.style-suggestion[aria-pressed="true"]').forEach(b => b.setAttribute('aria-pressed', 'false'));
       }
     } catch {}
-  }
-
-  // Suggestions: see four themed pools below
-
-  // Four-pool variant: pick one suggestion from each pool
-  const SUGGESTION_POOLS = {
-    about: [
-      "Give me the 60-second version of Jerry’s background.",
-      "How did Jerry go from Berkeley research to OpenAI hardware?",
-      "What kind of computer architect is Jerry?",
-      "What themes connect Jerry’s projects?",
-      "What does Jerry seem to care about in hardware design?",
-      "Summarize Jerry like I’m skimming a hardware resume.",
-      "What’s the through-line from BOOM to OpenAI?",
-      "What parts of Jerry’s background are most distinctive?",
-    ],
-    expertise: [
-      "Explain Jerry’s expertise in out-of-order CPU design.",
-      "Which project should I read first: SonicBOOM, Saturn, or Constellation?",
-      "What did Jerry contribute to SonicBOOM?",
-      "What’s interesting about Saturn’s microarchitecture?",
-      "How does Jerry think about instruction-driven specialization?",
-      "What does Jerry know deeply about RISC-V, vectors, and accelerators?",
-      "Compare SonicBOOM, Saturn, Gemmini, and Constellation.",
-      "What hardware design problems has Jerry spent the most time on?",
-    ],
-    contact: [
-      "What’s the best way to reach Jerry for architecture work?",
-      "How should I contact Jerry about research or collaboration?",
-      "Where can I find Jerry’s papers, code, and profiles?",
-      "Give me Jerry’s public links.",
-      "How can I reach Jerry if I want to talk hardware design?",
-      "Where should I start if I want to follow Jerry’s work online?",
-    ],
-    site: [
-      "How does this site use GPT-5.6 Sol, web search, and file search?",
-      "What parts of this site are static frontend versus Worker backend?",
-      "How does the site stream responses?",
-      "What context files does this site use about Jerry?",
-      "How are chats cached in the browser?",
-      "How does this site combine web search with Jerry’s docs?",
-      "How do I deploy my own version?",
-      "What does the system prompt allow and refuse?",
-    ],
-  };
-  function renderSuggestionsFromPools() {
-    if (!suggestionsEl) return;
-    const pickOne = (arr) => (Array.isArray(arr) && arr.length ? arr[Math.floor(Math.random() * arr.length)] : null);
-    const picks = [
-      pickOne(SUGGESTION_POOLS.about),
-      pickOne(SUGGESTION_POOLS.expertise),
-      pickOne(SUGGESTION_POOLS.contact),
-      pickOne(SUGGESTION_POOLS.site),
-    ].filter(Boolean);
-    // Shuffle the four suggestions so their positions vary
-    for (let i = picks.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [picks[i], picks[j]] = [picks[j], picks[i]];
-    }
-    suggestionsEl.innerHTML = picks.map(text => `
-      <button class="suggestion suggestion-card" type="button" data-prompt="${escapeHtml(text)}" title="${escapeHtml(text)}">
-        <span class="suggestion__text">${escapeHtml(text)}</span>
-      </button>
-    `).join('');
   }
 
   // Style suggestions: pick four from a single pool
@@ -364,8 +299,6 @@ function stripTrailingSummary(text, summary) {
     renderMessages();
     const started = !!currentId; // landing when no active chat
     if (!started) {
-      // Ensure landing suggestions are present
-      renderSuggestionsFromPools();
       renderStyleSuggestions();
     } else {
       // Leaving landing: clear any active style
@@ -642,9 +575,8 @@ function stripTrailingSummary(text, summary) {
     }
     currentId = null;
     try { localStorage.setItem(CURRENT_KEY, ''); } catch {}
-    // Re-roll the suggestions when returning to the landing view
+    // Re-roll the style suggestions when returning to the landing view
     clearSelectedStyle();
-    renderSuggestionsFromPools();
     renderStyleSuggestions();
     renderAll();
     prompt.focus();
@@ -668,18 +600,6 @@ function stripTrailingSummary(text, summary) {
       replyCache = {};
       cache.save(replyCache);
       renderAll();
-    });
-  }
-
-  // Suggestions (event delegation so dynamically-rendered buttons work)
-  if (suggestionsEl) {
-    suggestionsEl.addEventListener('click', (e) => {
-      const btn = e.target.closest('.suggestion');
-      if (!btn) return;
-      prompt.value = btn.dataset.prompt || btn.textContent.trim();
-      autosize();
-      try { sendBtn.disabled = !prompt.value.trim(); } catch {}
-      prompt.focus();
     });
   }
 
@@ -721,7 +641,6 @@ function stripTrailingSummary(text, summary) {
   try { if (window.marked) window.marked.setOptions({ gfm: true, breaks: false }); } catch {}
   // Clear any stale style on load or bfcache restore
   window.addEventListener('pageshow', () => clearSelectedStyle());
-  renderSuggestionsFromPools();
   renderStyleSuggestions();
   autosize();
   renderAll();

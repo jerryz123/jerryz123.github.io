@@ -78,7 +78,7 @@ export default {
       const system = (typeof env.SYSTEM_PROMPT === 'string' && env.SYSTEM_PROMPT.trim())
         ? env.SYSTEM_PROMPT
         : DEFAULT_SYSTEM_PROMPT;
-      const model = (env.MODEL || 'gpt-5.6-sol') + '';
+      const model = (env.MODEL || 'gpt-6.2-sol') + '';
       // Optional reasoning control (Responses API only)
       const reasoningEnabled = isReasoningModel(model);
       const reasoningEffort = reasoningEnabled
@@ -176,7 +176,7 @@ function json(obj, cors, status = 200) {
 
 function isReasoningModel(model) {
   const id = String(model || '').toLowerCase();
-  return id.startsWith('gpt-5') || id.startsWith('o4-') || id.startsWith('o5-');
+  return id.startsWith('gpt-5') || id.startsWith('gpt-6') || id.startsWith('o4-') || id.startsWith('o5-');
 }
 
 

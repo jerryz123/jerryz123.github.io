@@ -31,10 +31,10 @@ Key behaviors in `app.js`:
 - New Chat / Brand action: Both call `goToLanding()` which clears the active chat (landing is shown). No chat is created until the user sends.
 - Clear Chats: Clears all chats and the reply cache, then returns to landing.
 - Sidebar: Chat titles are derived from the first user message (truncated). Buttons left-aligned, ellipsis overflow, and sized to stay within the column.
-- Welcome visibility: The landing section (photo, greeting, suggestions) is hidden whenever there is an active chat; shown otherwise.
+- Welcome visibility: The landing section (photo and greeting) is hidden whenever there is an active chat; shown otherwise.
 - Markdown: Assistant messages are rendered via `marked` + sanitized by `DOMPurify`. Libraries are loaded from CDN in `index.html`.
 - System prompt is server-controlled in the Worker (`SYSTEM_PROMPT` and `PROMPT_VERSION` in `wrangler.toml`). The frontend no longer sends a `system` field. Prompt v2 rejects unrelated requests and applies the “Absolute Diagnostic Mode” rules.
-- Model selection: The Worker is pinned to `gpt-5.6-sol`, and the frontend currently sends low reasoning effort and medium text verbosity on every request.
+- Model selection: The Worker is pinned to `gpt-6.2-sol`, and the frontend currently sends low reasoning effort and medium text verbosity on every request.
 - Tools: The Worker always enables the Responses API `web_search` tool, and if `VECTOR_STORE_ID` is set it also enables `file_search`; events are transformed into Chat Completions–style deltas for the frontend.
 - Persistence: Chats are stored in `localStorage` under `jz_site_chats_v1`.
 - Reply cache: Stores assistant replies keyed by a hash of the conversation up to the last user message plus request tuning (`jz_site_reply_cache_v3`). Prevents duplicate backend calls on refresh/resend.
@@ -76,7 +76,7 @@ Notes:
 - Local preview without a server can cause CORS origin to be `null`. Use a local server for testing, e.g.: `python3 -m http.server 8000` and (optionally) include this origin in `ALLOWED_ORIGINS` while testing.
 
 ## Current UX Summary
-- Start on landing (no active chat). Headshot, “Hi, I’m Jerry”, and suggestions are visible.
+- Start on landing (no active chat). The headshot, greeting, and composer are visible.
 - Type in the composer and press Enter → new chat is created and becomes active; landing hides.
 - Sidebar shows chats; long titles are truncated with ellipsis.
 - Click a chat to switch; click “New Chat” or the brand to return to landing (no active chat).

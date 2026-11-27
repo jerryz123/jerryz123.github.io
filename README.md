@@ -7,7 +7,7 @@ A minimal, ChatGPT‑style personal website with a sidebar of chats on the left 
 - Create chats on first send; return to landing via New Chat or the brand
 - Local persistence (saved in your browser); Clear Chats button to reset (no confirmation)
 - Remembers the active chat across refreshes (you return to the same chat)
-- Uses `gpt-5.6-sol` for all chat requests
+- Uses `gpt-6.2-sol` for all chat requests
 - Markdown rendering for assistant messages (via marked + DOMPurify)
 - Streaming replies render as Markdown as they arrive
 - Backend proxy on Cloudflare Workers for OpenAI Responses API calls (server-side system prompt, CORS, per‑IP rate limiting)
@@ -15,7 +15,7 @@ A minimal, ChatGPT‑style personal website with a sidebar of chats on the left 
 - Retrieval: Optional OpenAI Vector Store (files in `database/files/`) used via Responses API `file_search`
 
 ## Using The Site
-- Start on the landing page (photo, greeting, suggestions)
+- Start on the landing page (photo, greeting, and composer)
 - Type a message and press Enter to create your first chat
 - Click chats in the sidebar to switch between them
 - Click “New Chat” or the site name/avatar to go back to the landing page
