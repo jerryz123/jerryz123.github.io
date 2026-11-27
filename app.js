@@ -151,6 +151,114 @@ function getRequestFingerprint() {
 
   function uid() { return Math.random().toString(36).slice(2, 10); }
 
+  function startsAtBio(chat) {
+    return chat?.kind === 'about' && chat.msgs.length === 2;
+  }
+
+  followLatest = !startsAtBio(chats.find(chat => chat.id === currentId));
+
+  function activateChat(chat) {
+    currentId = chat.id;
+    try { localStorage.setItem(CURRENT_KEY, currentId); } catch {}
+    followLatest = !startsAtBio(chat);
+    if (!followLatest) contentSection.scrollTop = 0;
+    renderAll();
+  }
+
+  const aboutLink = $('#aboutChat');
+  const aboutMarkup = { ALLOWED_TAGS: ['a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'li', 'strong', 'em', 'br'], ALLOWED_ATTR: ['href'] };
+  aboutLink.addEventListener('click', async (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !window.DOMPurify) return;
+    event.preventDefault();
+    if (aboutLink.hasAttribute('aria-busy')) return;
+    aboutLink.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch(aboutLink.href, { mode: 'same-origin' });
+      if (!response.ok) throw new Error(`About page returned ${response.status}`);
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const article = page.querySelector('main');
+      if (!article) throw new Error('About article is missing');
+
+      const bioHtml = window.DOMPurify.sanitize(article.innerHTML, aboutMarkup);
+      const bio = document.createElement('template');
+      bio.innerHTML = bioHtml;
+      for (const block of bio.content.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, br')) block.before('\n');
+      for (const link of bio.content.querySelectorAll('a[href]')) {
+        const href = link.getAttribute('href');
+        if (link.textContent.trim() !== href) link.after(` (${href})`);
+      }
+      const text = bio.content.textContent.split('\n').map(line => line.trim()).filter(Boolean).join('\n');
+      if (!text) throw new Error('About article is empty');
+      if (currentId) return;
+
+      const reply = { who: 'assistant', text, bioHtml };
+      const chat = {
+        id: uid(),
+        title: 'About Jerry Zhao',
+        kind: 'about',
+        msgs: [
+          { who: 'user', text: 'Tell me about Jerry Zhao.', hidden: true },
+          reply,
+        ],
+      };
+      chats.unshift(chat);
+      store.save(chats);
+      activateChat(chat);
+      contentSection.focus({ preventScroll: true });
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) revealBio(reply);
+    } catch {
+      if (!currentId) window.location.assign(aboutLink.href);
+    } finally {
+      aboutLink.removeAttribute('aria-busy');
+    }
+  });
+
+  function revealBio(reply) {
+    const { bubble } = messageViews.get(reply);
+    const source = document.createDocumentFragment();
+    source.append(...bubble.childNodes);
+    const words = [];
+    const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      for (const word of node.data.matchAll(/\S+\s*/g)) {
+        words.push({ node, end: word.index + word[0].length });
+      }
+    }
+    if (!words.length) {
+      bubble.append(source);
+      return;
+    }
+
+    const range = document.createRange();
+    range.setStart(source, 0);
+    const start = performance.now();
+    const duration = Math.min(3600, Math.max(1200, words.length * 6));
+    let visible = 0;
+    followLatest = true;
+    bubble.setAttribute('aria-busy', 'true');
+
+    function reveal(now) {
+      if (!bubble.isConnected) return;
+      const count = Math.min(words.length, Math.max(1, Math.floor((now - start) / duration * words.length)));
+      if (count === words.length) {
+        bubble.replaceChildren(source);
+        bubble.removeAttribute('aria-busy');
+        syncLatest();
+        return;
+      }
+      if (count !== visible) {
+        const { node, end } = words[count - 1];
+        range.setEnd(node, end);
+        bubble.replaceChildren(range.cloneContents());
+        visible = count;
+        syncLatest();
+      }
+      requestAnimationFrame(reveal);
+    }
+    reveal(start);
+  }
+
   function renderSidebar() {
     chatList.innerHTML = '';
     if (!chats.length) {
@@ -169,10 +277,7 @@ function getRequestFingerprint() {
       `;
       if (chat.id === currentId) a.setAttribute('aria-current', 'true');
       a.addEventListener('click', () => {
-        currentId = chat.id;
-        try { localStorage.setItem(CURRENT_KEY, currentId); } catch {}
-        followLatest = true;
-        renderAll();
+        activateChat(chat);
         if (historyToggle.getAttribute('aria-expanded') === 'true') setHistoryOpen(false);
         else chatList.querySelector('[aria-current="true"]')?.focus();
       });
@@ -182,7 +287,7 @@ function getRequestFingerprint() {
 
   function renderMessages() {
     const chat = chats.find(c => c.id === currentId);
-    messages.replaceChildren(...(chat ? chat.msgs.map(messageElement) : []));
+    messages.replaceChildren(...(chat ? chat.msgs.filter(msg => !msg.hidden).map(messageElement) : []));
   }
 
   function messageElement(msg) {
@@ -212,6 +317,7 @@ function getRequestFingerprint() {
       bubble.classList.toggle('thinking', pending);
       bubble.classList.toggle('reply-error', Boolean(msg.error));
       if (pending) bubble.textContent = 'Preparing a reply…';
+      else if (msg.bioHtml && window.DOMPurify) bubble.innerHTML = window.DOMPurify.sanitize(msg.bioHtml, aboutMarkup);
       else renderCitedReply(bubble, msg.text || '', msg.citations);
       view.text = msg.text;
       view.error = msg.error;
@@ -263,6 +369,7 @@ function stripTrailingSummary(text, summary) {
 }
 
   function setTitleFromFirstUserLine(chat) {
+    if (chat.kind === 'about') return;
     const firstUser = chat.msgs.find(m => m.who === 'user');
     if (firstUser) chat.title = truncate(firstUser.text.replace(/\n/g, ' '), 36);
   }
